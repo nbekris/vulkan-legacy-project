@@ -95,7 +95,7 @@ struct PushConstantRay
     // @@ Pathtracing:	Remove those 3 temporary light values. 
     // @@ History:	 ...
     // @@ Denoise:	 ...
-    ALIGNAS(4) bool clear;  // Tell the ray generation shader to start accumulation from scratch
+    ALIGNAS(4) uint clear;  // Nonzero when the previous frame's history is invalid
     ALIGNAS(4) float exposure;
     ALIGNAS(4) int alignmentTest; // Set to a known value in C++;  Test in the shader!
 
@@ -125,7 +125,9 @@ struct Material  // Created by readModel; used in shaders
 // Push constant structure for the ray tracer
 struct PushConstantDenoise
 {
-    int  stepwidth;  
+    int  stepwidth;
+    float normFactor;
+    float depthFactor;
 };
 
 struct RayPayload
@@ -136,6 +138,8 @@ struct RayPayload
     int primitiveIndex; // Index of the hit triangle primitive within object
     vec3 bc;            // Barycentric coordinates of the hit point within triangle
     uint seed;
+
+    float hitDist;
 };
 
 #endif

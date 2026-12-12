@@ -57,7 +57,9 @@ void VkApp::createDenoiseCompPipeline()
     plCreateInfo.pSetLayouts            = &m_denoiseDesc.descSetLayout;
     plCreateInfo.pushConstantRangeCount = 1;
     plCreateInfo.pPushConstantRanges    = &pc_info;
-    vkCreatePipelineLayout(m_device, &plCreateInfo, nullptr, &m_denoiseCompPipelineLayout);
+    VkResult compPipeResult = vkCreatePipelineLayout(m_device, &plCreateInfo, nullptr, &m_denoiseCompPipelineLayout);
+    if (compPipeResult != VK_SUCCESS)
+        throw std::runtime_error("Failed to create denoise compute pipeline layout");
   
     VkComputePipelineCreateInfo cpCreateInfo{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
     cpCreateInfo.layout = m_denoiseCompPipelineLayout;
@@ -67,14 +69,16 @@ void VkApp::createDenoiseCompPipeline()
     cpCreateInfo.stage.module = createShaderModuleFromFile("spv/denoise.comp.spv");
     cpCreateInfo.stage.pName  = "main";
     
-    vkCreateComputePipelines(m_device, {}, 1, &cpCreateInfo, nullptr, &m_denoisePipeline);
+    VkResult pipelineResult = vkCreateComputePipelines(m_device, {}, 1, &cpCreateInfo, nullptr, &m_denoisePipeline);
     vkDestroyShaderModule(m_device, cpCreateInfo.stage.module, nullptr);
 
-    // @@ Verify  m_denoiseCompPipelineLayout
     // @@ Destroy m_denoiseCompPipelineLayout with vkDestroyPipelineLayout
     // @@ Resize  m_denoiseCompPipelineLayout
     
     // @@ Verify  m_denoisePipeline
+    if (pipelineResult != VK_SUCCESS) {
+        throw std::runtime_error("Failed to create denoise compute pipeline");
+    }
     // @@ Destroy m_denoisePipeline with vkDestroyPipeline
     // @@ Resize  m_denoisePipeline
 }
@@ -83,16 +87,23 @@ void VkApp::denoise()
 {
 
     // Wait for RT to finish
+    VkMemoryBarrier guides{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+    guides.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+    guides.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    vkCmdPipelineBarrier(m_commandBuffer, VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR,
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &guides, 0, nullptr, 0, nullptr);
     WrapPipelineBarrier(m_commandBuffer, m_renderTarget.image, VK_IMAGE_ASPECT_COLOR_BIT,
       VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
-      VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
-      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+      VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+      VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
 
     int stepwidth = 1;
     for (int a=0; a<m_num_atrous_iterations; a++) {
 
         // Tell the A-Trous algorithm its "hole" size
         m_pcDenoise.stepwidth = stepwidth;
+        m_pcDenoise.depthFactor = 0.007f;
+        m_pcDenoise.normFactor = 0.003f;
         stepwidth *= 2;
 
         // Select the compute shader, and its descriptor set and push constant
@@ -114,12 +125,20 @@ void VkApp::denoise()
         // Wait until denoise shader is done writing to m_denoiseBuffer
         WrapPipelineBarrier(m_commandBuffer, m_denoiseBuffer.image, VK_IMAGE_ASPECT_COLOR_BIT,
           VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
-          VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
-          VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+          VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
+          VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
 
         // @@ Copy the denoised results (in m_denoiseBuffer)  to
         // the input buffer (m_renderTarget) for the next denoising
         // loop pass.  See VkApp::raytrace for 4 examples of using
         // VkApp::CmdCopyImage to copy an image.
+        CmdCopyImage(m_denoiseBuffer, m_renderTarget);
+
+        // The next dispatch or the post-process fragment shader reads this result.
+        WrapPipelineBarrier(m_commandBuffer, m_renderTarget.image, VK_IMAGE_ASPECT_COLOR_BIT,
+            VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
+            VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+            VK_PIPELINE_STAGE_TRANSFER_BIT,
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     }
 }

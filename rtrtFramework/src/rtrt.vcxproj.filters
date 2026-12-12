@@ -87,6 +87,9 @@
     <ClInclude Include="wrap_descriptor.h" />
     <ClInclude Include="wrap_buffer.h" />
     <ClInclude Include="wrap_acceleration.h" />
+    <ClInclude Include="shaders\shared_structs.h">
+      <Filter>Shader Files</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <CustomBuild Include="shaders\post.frag">

@@ -69,9 +69,9 @@ void VkApp::createAllVulkanResources()
     createRtShaderBindingTable();
 
     // Denoising: Initialize denoising capabilities
-    // createDenoiseBuffer();
-    // createDenoiseDescriptorSet();
-    // createDenoiseCompPipeline();
+    createDenoiseBuffer();
+    createDenoiseDescriptorSet();
+    createDenoiseCompPipeline();
 
 }
 
@@ -109,7 +109,13 @@ void VkApp::destroyAllVulkanResources()
     vkDestroyPipelineLayout(m_device, m_rtPipelineLayout, nullptr);
     vkDestroyPipeline(m_device, m_rtPipeline, nullptr);
     m_shaderBindingTableBuff.destroy(m_device);
-    
+
+    m_denoiseBuffer.destroy(m_device);
+    m_denoiseDesc.destroy(m_device);
+
+    vkDestroyPipelineLayout(m_device, m_denoiseCompPipelineLayout, nullptr);
+    vkDestroyPipeline(m_device, m_denoisePipeline, nullptr);
+
     // All objects created on m_device must be destroyed before m_device.
     vkDestroyDevice(m_device, nullptr);
     // The surface must outlive its swapchain, and the instance its children.
@@ -132,19 +138,20 @@ void VkApp::recreateSizedVulkanResources()
     m_depthImage.destroy(m_device);
     m_renderTarget.destroy(m_device);
     m_postDesc.destroy(m_device);
+    m_denoiseBuffer.destroy(m_device);
+    m_denoiseDesc.destroy(m_device);
 
     vkDestroyPipelineLayout(m_device, m_postPipelineLayout, nullptr);
     vkDestroyPipeline(m_device, m_postPipeline, nullptr);
     vkDestroyPipelineLayout(m_device, m_scPipelineLayout, nullptr);
     vkDestroyPipeline(m_device, m_scPipeline, nullptr);
 
-    vkDestroyPipelineLayout(m_device, m_rtPipelineLayout, nullptr);
-    vkDestroyPipeline(m_device, m_rtPipeline, nullptr);
+    vkDestroyPipelineLayout(m_device, m_denoiseCompPipelineLayout, nullptr);
+    vkDestroyPipeline(m_device, m_denoisePipeline, nullptr);
     // Destroy commands go above here
     
     destroySwapchain();
     destroyRtBuffers();
-    // descriptor set might need resizing call
     
     // Get new window size.
     int width = 0, height = 0;
@@ -152,13 +159,13 @@ void VkApp::recreateSizedVulkanResources()
 
     // If the window is minimized, wait for it to be restored.
     while (width == 0 || height == 0) {
-        glfwGetFramebufferSize(app->GLFW_window, &width, &height);
-        glfwWaitEvents(); }
+        glfwWaitEvents();
+        glfwGetFramebufferSize(app->GLFW_window, &width, &height); }
 
     createSwapchain(); // Updates m_windowSize for the newly resized window
 
-    currentFrame = 0; //  Not sure why I need this.  I suspect a bug ... somewhere ...
-    m_commandBuffer = m_commandBuffers[currentFrame];
+    vkDestroyCommandPool(m_device, m_cmdPool, nullptr);
+    createCommandPool(); // Allocate command buffers for the new image count.
     
     // All (re)create commands go below here:
     createDepthResource();
@@ -169,7 +176,10 @@ void VkApp::recreateSizedVulkanResources()
     createScPipeline();
 
     createRtBuffers();
-    createRtPipeline();
+    writeRtImageDescriptors();
+    createDenoiseBuffer();
+    createDenoiseDescriptorSet();
+    createDenoiseCompPipeline();
     // All (re)create commands go above here
 
 }

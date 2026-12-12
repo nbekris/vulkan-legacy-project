@@ -129,6 +129,7 @@
     <ClInclude Include="app.h" />
     <ClInclude Include="camera.h" />
     <ClInclude Include="extensions_vk.hpp" />
+    <ClInclude Include="shaders\shared_structs.h" />
     <ClInclude Include="vkapp.h" />
     <ClInclude Include="wrap_misc.h" />
     <ClInclude Include="wrap_descriptor.h" />

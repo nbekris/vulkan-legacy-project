@@ -360,10 +360,10 @@ void VkApp::updateCameraBuffer()
   
     MatrixUniforms hostUBO;
     hostUBO.priorViewProj = m_priorViewProj;
-    hostUBO.viewProj    = proj * view;
+    hostUBO.viewProj      = proj * view;
     m_priorViewProj       = hostUBO.viewProj;
-    hostUBO.viewInverse = glm::inverse(view);
-    hostUBO.projInverse = glm::inverse(proj);
+    hostUBO.viewInverse   = glm::inverse(view);
+    hostUBO.projInverse   = glm::inverse(proj);
 
     // UBO on the device, and what stages access it.
     VkBuffer deviceUBO      = m_matrixBuff.buffer;

@@ -220,7 +220,7 @@ void VkApp::postProcess()
     clearValues[1].depthStencil = {1.0f, 0};
             
     VkRenderingAttachmentInfo colorAttachment{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
-    colorAttachment.imageView   = m_imageViews[currentFrame];
+    colorAttachment.imageView   = m_imageViews[m_swapchainIndex];
     colorAttachment.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL; 
     colorAttachment.resolveMode = VK_RESOLVE_MODE_NONE;
     colorAttachment.loadOp      = VK_ATTACHMENT_LOAD_OP_CLEAR;
@@ -248,12 +248,12 @@ void VkApp::postProcess()
     renderingInfo.pDepthAttachment     = &depthAttachment;
     renderingInfo.pStencilAttachment   = nullptr;
 
-    WrapPipelineBarrier(m_commandBuffer, m_swapchainImages[currentFrame], VK_IMAGE_ASPECT_COLOR_BIT,
+    WrapPipelineBarrier(m_commandBuffer, m_swapchainImages[m_swapchainIndex], VK_IMAGE_ASPECT_COLOR_BIT,
       VK_IMAGE_LAYOUT_UNDEFINED, 
       VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 
       VK_ACCESS_NONE,
       VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_READ_BIT,
-      VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+      VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
       VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
 
     WrapPipelineBarrier(m_commandBuffer, m_depthImage.image, VK_IMAGE_ASPECT_DEPTH_BIT,
@@ -295,7 +295,7 @@ void VkApp::postProcess()
     }
     vkCmdEndRendering(m_commandBuffer);
 
-    WrapPipelineBarrier(m_commandBuffer, m_swapchainImages[currentFrame], VK_IMAGE_ASPECT_COLOR_BIT,
+    WrapPipelineBarrier(m_commandBuffer, m_swapchainImages[m_swapchainIndex], VK_IMAGE_ASPECT_COLOR_BIT,
       VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 
       VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
       VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,

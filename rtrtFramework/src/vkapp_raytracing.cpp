@@ -33,7 +33,13 @@ void VkApp::createRtBuffers()
     //    m_rtKdCurrBuffer, 
     //    m_rtKdPrevBuffer, 
     //    m_rtNdCurrBuffer, 
-    //    m_rtNdPrevBuffer, 
+    //    m_rtNdPrevBuffer,
+
+    initImageWrap(m_rtColPrevBuffer, m_windowSize, format, flags, mem, aspect, layout);
+    initImageWrap(m_rtKdCurrBuffer, m_windowSize, format, flags, mem, aspect, layout);
+    initImageWrap(m_rtKdPrevBuffer, m_windowSize, format, flags, mem, aspect, layout);
+    initImageWrap(m_rtNdCurrBuffer, m_windowSize, format, flags, mem, aspect, layout);
+    initImageWrap(m_rtNdPrevBuffer, m_windowSize, format, flags, mem, aspect, layout);
 
     // @@ Find and complete destroyRtBuffers() below.
     // @@ Destroy the rt buffers with destroyRtBuffers()
@@ -48,6 +54,11 @@ void VkApp::destroyRtBuffers()
     m_rtColCurrBuffer.destroy(m_device);
 
 	// @@ Eventually destroy the 5 other buffers similarly.
+    m_rtColPrevBuffer.destroy(m_device);
+    m_rtKdCurrBuffer.destroy(m_device);
+    m_rtKdPrevBuffer.destroy(m_device);
+    m_rtNdCurrBuffer.destroy(m_device);
+    m_rtNdPrevBuffer.destroy(m_device);
 }
 
 // Initialize ray tracing
@@ -90,15 +101,38 @@ void VkApp::createRtDescriptorSet()
     m_rtDesc.setBindings(m_device, {
             {0, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1,  // TLAS
              VK_SHADER_STAGE_RAYGEN_BIT_KHR | VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR},
-            {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1,  // Col output image
+            {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1,  // Col Curr output image
              VK_SHADER_STAGE_RAYGEN_BIT_KHR},
+            {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_RAYGEN_BIT_KHR}, // Reserved for the optional light list.
+            {3, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1,  // Col Prev output image
+             VK_SHADER_STAGE_RAYGEN_BIT_KHR},
+            { 4, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1,  // Nd Curr output image
+             VK_SHADER_STAGE_RAYGEN_BIT_KHR },
+            { 5, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1,  // Nd Prev output image
+             VK_SHADER_STAGE_RAYGEN_BIT_KHR },
+            {6, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1,  // Kd Curr output image
+             VK_SHADER_STAGE_RAYGEN_BIT_KHR},
+            {7, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1,  // Kd Prev output image
+             VK_SHADER_STAGE_RAYGEN_BIT_KHR}
         });
     
 
     // Note: This will grow to include more buffers.
 
     m_rtDesc.write(m_device, 0, m_rtBuilder.getAccelerationStructure());
+    writeRtImageDescriptors();
+}
+
+void VkApp::writeRtImageDescriptors()
+{
     m_rtDesc.write(m_device, 1, m_rtColCurrBuffer.Descriptor());
+    m_rtDesc.write(m_device, 3, m_rtColPrevBuffer.Descriptor());
+
+    m_rtDesc.write(m_device, 4, m_rtNdCurrBuffer.Descriptor());
+    m_rtDesc.write(m_device, 5, m_rtNdPrevBuffer.Descriptor());
+
+    m_rtDesc.write(m_device, 6, m_rtKdCurrBuffer.Descriptor());
+    m_rtDesc.write(m_device, 7, m_rtKdPrevBuffer.Descriptor());
     // @@ Destroy the descriptor set with: m_rtDesc.destroy(m_device)
     // @@ Resize m_rtDesc;  This might not be necessary.  Please experiment and tell me the result.
 }
@@ -327,11 +361,7 @@ void VkApp::raytrace()
 {
     // Choose an independent path sample each frame. Keep rr a probability.
     m_pcRay.frameSeed = rand() % 32768;
-    m_pcRay.depth = 1;
-    while (float(rand()) / RAND_MAX < m_pcRay.rr) m_pcRay.depth++;
-    m_pcRay.depth = std::min(m_pcRay.depth, 4);
-    // Preserve resets requested by buffer creation or the exposure control.
-    m_pcRay.clear = m_pcRay.clear || app->myCamera.modified;
+    m_pcRay.depth = 4; // Maximum path length; the shader samples survival per path.
     app->myCamera.modified = false;
 
     // Fill in the push constant m_pcRay (of class PushConstantRay as
@@ -368,9 +398,20 @@ void VkApp::raytrace()
     m_pcRay.clear = false;  // Allow accumulation after at least one path tracing pass.
 
     // This dispatches the ray generation shader for each pixel on screen.
+    // Finish prior history transfers and guide reads before reusing these images.
+    VkMemoryBarrier history{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+    history.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    history.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+    vkCmdPipelineBarrier(m_commandBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                         VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR, 0, 1, &history, 0, nullptr, 0, nullptr);
     vkCmdTraceRaysKHR(m_commandBuffer, &m_rgenRegion, &m_missRegion, &m_hitRegion,
                       &m_callRegion, m_windowSize.width, m_windowSize.height, 1);
     frameCount++;
+
+    history.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+    history.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+    vkCmdPipelineBarrier(m_commandBuffer, VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &history, 0, nullptr, 0, nullptr);
 
     
     // Copy the ray tracer output image m_rtColCurrBuffer to
@@ -382,5 +423,8 @@ void VkApp::raytrace()
     //    m_rtColCurrBuffer ==>  m_rtColPrevBuffer;
     //    m_rtKdCurrBuffer  ==>  m_rtKdPrevBuffer
     //    m_rtNdCurrBuffer  ==>  m_rtNdPrevBuffer
+    CmdCopyImage(m_rtColCurrBuffer, m_rtColPrevBuffer);
+    CmdCopyImage(m_rtKdCurrBuffer, m_rtKdPrevBuffer);
+    CmdCopyImage(m_rtNdCurrBuffer, m_rtNdPrevBuffer);
 }
 

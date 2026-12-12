@@ -241,6 +241,7 @@ public:
     // Raytrace descriptor set objects and functions
     DescriptorWrap m_rtDesc{};
     void createRtDescriptorSet();
+    void writeRtImageDescriptors();
 
     VkPipelineLayout m_rtPipelineLayout{};
     VkPipeline       m_rtPipeline{};

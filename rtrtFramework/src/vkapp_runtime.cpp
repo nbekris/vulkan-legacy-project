@@ -12,7 +12,7 @@ void VkApp::drawFrame()
      if (acquireFrame()) {
          renderGui();
          renderFrame();
-         submitFrame(); 
+         submitFrame();
      }
 }
 
@@ -52,9 +52,11 @@ void VkApp::renderFrame()
         // Draw scene
         if (useRaytracer) {
             raytrace();
-        //     denoise();
-        } else
+            denoise();
+        } else {
+             m_pcRay.clear = true; // No history for this frame's camera matrix.
              rasterize();
+        }
         
          postProcess(); //  tone mapper and output to swapchain image.
     }   // Done recording;  Execute!
@@ -113,7 +115,9 @@ void VkApp::submitFrame()
     if (submitResult != VK_SUCCESS)
         throw std::runtime_error("failed vkQueueSubmit");
 
-    if (presentResult != VK_SUCCESS && presentResult != VK_ERROR_OUT_OF_DATE_KHR)
+    if (presentResult == VK_ERROR_OUT_OF_DATE_KHR || presentResult == VK_SUBOPTIMAL_KHR)
+        recreateSizedVulkanResources();
+    else if (presentResult != VK_SUCCESS)
         throw std::runtime_error("failed vkQueuePresentKHR");
 }
 
